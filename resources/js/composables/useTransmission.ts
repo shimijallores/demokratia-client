@@ -13,7 +13,8 @@ export function useTransmission() {
         currentStatus.value = 'Initializing transmission...';
 
         try {
-            const response = await fetch('/api/ballot/transmit', {
+            // 1. Initialize the transmission
+            const initResponse = await fetch('/api/ballot/transmit/init', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -22,26 +23,70 @@ export function useTransmission() {
                 },
             });
 
-            progress.value = 50;
-            currentStatus.value = 'Sending data...';
+            if (!initResponse.ok) {
+                const errorData = await initResponse.json();
+                throw new Error(errorData.message || 'Failed to initialize transmission');
+            }
 
-            const data = await response.json();
+            const initData = await initResponse.json();
+            const { batch_id, total_chunks } = initData;
+
+            // 2. Upload chunks one by one
+            for (let i = 0; i < total_chunks; i++) {
+                currentStatus.value = `Sending chunk ${i + 1} of ${total_chunks}...`;
+                // Distribute progress from 10% to 90%
+                progress.value = Math.round(10 + (i / total_chunks) * 80);
+
+                const chunkResponse = await fetch('/api/ballot/transmit/chunk', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Accept': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        batch_id,
+                        chunk_index: i,
+                    }),
+                });
+
+                if (!chunkResponse.ok) {
+                    const errorData = await chunkResponse.json();
+                    throw new Error(errorData.message || `Failed to upload chunk ${i + 1}`);
+                }
+            }
+
+            // 3. Finalize the transmission
+            currentStatus.value = 'Finalizing transmission...';
+            progress.value = 95;
+
+            const finalizeResponse = await fetch('/api/ballot/transmit/finalize', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json',
+                },
+                body: JSON.stringify({
+                    batch_id,
+                }),
+            });
+
+            if (!finalizeResponse.ok) {
+                const errorData = await finalizeResponse.json();
+                throw new Error(errorData.message || 'Failed to finalize transmission');
+            }
+
+            const data = await finalizeResponse.json();
 
             progress.value = 100;
-            currentStatus.value = data.status === 'complete' ? 'Transmission complete' : `Transmission ${data.status}`;
-
-            if (data.status === 'complete') {
-                toast.success('All pending ballots transmitted successfully');
-            } else if (data.status === 'error') {
-                toast.error(data.message);
-            } else {
-                toast.info(data.message);
-            }
+            currentStatus.value = 'Transmission complete';
+            toast.success('All pending ballots transmitted successfully');
 
             return data;
         } catch (err: any) {
             currentStatus.value = 'Transmission failed';
-            toast.error('Failed to transmit ballots');
+            toast.error(err.message || 'Failed to transmit ballots');
             return null;
         } finally {
             isTransmitting.value = false;

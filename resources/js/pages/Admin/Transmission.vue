@@ -44,14 +44,18 @@ async function handleTransmit() {
     }
     const result = await transmitAll();
     if (result?.status === 'complete') {
-        window.location.reload();
+        setTimeout(() => {
+            window.location.reload();
+        }, 1500);
     }
 }
 
 async function handleExport() {
     const result = await exportToFlashDrive();
     if (result?.status === 'success') {
-        window.location.reload();
+        setTimeout(() => {
+            window.location.reload();
+        }, 1200);
     }
 }
 

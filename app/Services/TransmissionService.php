@@ -257,4 +257,91 @@ class TransmissionService
             throw new \RuntimeException("Candidate sync failed: {$response->body()}");
         }
     }
+
+    public function initTransmission(array $ballots, string $batchId, string $mode = 'stream'): array
+    {
+        $aesKey = $this->settingsService->getAesKey();
+        $serverUrl = rtrim($this->settingsService->getServerUrl(), '/');
+        $precinctId = $this->settingsService->getPrecinctId();
+        $apiKey = $this->settingsService->getApiKey();
+
+        if (! $aesKey || ! $serverUrl || ! $precinctId || ! $apiKey) {
+            throw new \RuntimeException('Server configuration incomplete. Check settings.');
+        }
+
+        try {
+            $this->syncCandidates($serverUrl, $apiKey, $precinctId);
+        } catch (\Exception $e) {
+            Log::warning('Candidate sync failed (non-critical)', ['error' => $e->getMessage()]);
+        }
+
+        $encrypted = $this->encryptionService->encrypt($ballots, $aesKey);
+        $checksum = $this->encryptionService->computeChecksum(json_encode($ballots));
+        $chunks = $this->encryptionService->chunkPayload($encrypted);
+        $totalChunks = count($chunks);
+
+        $log = TransmissionLog::create([
+            'batch_id' => $batchId,
+            'mode' => $mode,
+            'status' => 'in_progress',
+            'started_at' => now(),
+            'chunks_total' => $totalChunks,
+            'chunks_confirmed' => 0,
+            'trigger_source' => 'admin',
+        ]);
+
+        $sessionId = $this->initUpload($serverUrl, $apiKey, $precinctId, $batchId, count($ballots), $totalChunks, $checksum);
+
+        return [
+            'log' => $log,
+            'session_id' => $sessionId,
+            'chunks' => $chunks,
+            'checksum' => $checksum,
+            'server_url' => $serverUrl,
+            'api_key' => $apiKey,
+            'precinct_id' => $precinctId,
+            'ballot_ids' => collect($ballots)->map(fn ($b) => is_array($b) ? ($b['ballot_id'] ?? $b['id'] ?? null) : ($b->id ?? null))->filter()->toArray(),
+        ];
+    }
+
+    public function uploadTransmissionChunk(string $serverUrl, string $apiKey, string $precinctId, string $sessionId, int $chunkIndex, int $totalChunks, string $chunk, string $batchId): void
+    {
+        $this->uploadChunk($serverUrl, $apiKey, $precinctId, $sessionId, $chunkIndex, $totalChunks, $chunk);
+
+        $log = TransmissionLog::where('batch_id', $batchId)->first();
+        if ($log) {
+            $log->increment('chunks_confirmed');
+        }
+    }
+
+    public function finalizeTransmission(string $serverUrl, string $apiKey, string $precinctId, string $sessionId, string $checksum, string $batchId, array $ballotIds, string $mode = 'stream'): void
+    {
+        $this->finalizeUpload($serverUrl, $apiKey, $precinctId, $sessionId, $checksum);
+
+        $log = TransmissionLog::where('batch_id', $batchId)->first();
+        if ($log) {
+            $log->update([
+                'status' => 'complete',
+                'completed_at' => now(),
+            ]);
+        }
+
+        Ballot::whereIn('id', $ballotIds)->update([
+            'transmitted' => true,
+            'batch_id' => $batchId,
+            'dispatch_mode' => $mode,
+        ]);
+    }
+
+    public function failTransmission(string $batchId, string $errorMessage): void
+    {
+        $log = TransmissionLog::where('batch_id', $batchId)->first();
+        if ($log) {
+            $log->update([
+                'status' => 'failed',
+                'error_message' => $errorMessage,
+                'completed_at' => now(),
+            ]);
+        }
+    }
 }

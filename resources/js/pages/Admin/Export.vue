@@ -1,13 +1,19 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { Head } from '@inertiajs/vue3';
+import { Head, router } from '@inertiajs/vue3';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 import { FileDown, Download } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
-
 
 const props = defineProps<{
     stats: {
@@ -48,6 +54,7 @@ async function downloadCSV() {
         window.URL.revokeObjectURL(url);
         document.body.removeChild(a);
         toast.success('CSV downloaded successfully');
+        router.reload();
     } catch {
         toast.error('Failed to export CSV');
     } finally {
@@ -69,6 +76,7 @@ async function downloadEncrypted() {
         const data = await response.json();
         if (data.status === 'success') {
             toast.success(`Exported: ${data.filename}`);
+            router.reload();
         } else {
             toast.error(data.message);
         }
@@ -96,7 +104,9 @@ function statusColor(status: string): string {
     <div class="space-y-6">
         <div>
             <h1 class="text-2xl font-bold">Export Ballots</h1>
-            <p class="text-sm text-muted-foreground">Download ballot data as CSV or encrypted file for flash drive.</p>
+            <p class="text-sm text-muted-foreground">
+                Download ballot data as CSV or encrypted file for flash drive.
+            </p>
         </div>
 
         <div class="grid gap-6 md:grid-cols-2">
@@ -109,9 +119,14 @@ function statusColor(status: string): string {
                 </CardHeader>
                 <CardContent class="space-y-4">
                     <p class="text-sm text-muted-foreground">
-                        Export all ballots as a CSV file with candidate selections.
+                        Export all ballots as a CSV file with candidate
+                        selections.
                     </p>
-                    <Button :disabled="isExporting || stats.total === 0" class="w-full" @click="downloadCSV">
+                    <Button
+                        :disabled="isExporting || stats.pending === 0"
+                        class="w-full"
+                        @click="downloadCSV"
+                    >
                         <Download class="mr-1.5 h-4 w-4" />
                         {{ isExporting ? 'Exporting...' : 'Download CSV' }}
                     </Button>
@@ -127,9 +142,15 @@ function statusColor(status: string): string {
                 </CardHeader>
                 <CardContent class="space-y-4">
                     <p class="text-sm text-muted-foreground">
-                        Export pending ballots as an encrypted file for flash drive delivery.
+                        Export pending ballots as an encrypted file for flash
+                        drive delivery.
                     </p>
-                    <Button :disabled="isExporting || stats.pending === 0" variant="outline" class="w-full" @click="downloadEncrypted">
+                    <Button
+                        :disabled="isExporting || stats.pending === 0"
+                        variant="outline"
+                        class="w-full"
+                        @click="downloadEncrypted"
+                    >
                         <Download class="mr-1.5 h-4 w-4" />
                         {{ isExporting ? 'Exporting...' : 'Export .acm File' }}
                     </Button>
@@ -152,14 +173,43 @@ function statusColor(status: string): string {
                         </TableRow>
                     </TableHeader>
                     <TableBody>
-                        <TableRow v-for="log in recentLogs.filter((l) => l.mode === 'flashdrive')" :key="log.id">
-                            <TableCell class="px-4 py-4 font-mono text-xs">{{ log.batch_id.slice(0, 8) }}...</TableCell>
-                            <TableCell class="px-4 py-4"><Badge variant="outline">Flash Drive</Badge></TableCell>
-                            <TableCell class="px-4 py-4"><Badge :class="statusColor(log.status)">{{ log.status }}</Badge></TableCell>
-                            <TableCell class="px-4 py-4 text-sm text-muted-foreground">{{ new Date(log.created_at).toLocaleString() }}</TableCell>
+                        <TableRow
+                            v-for="log in recentLogs.filter(
+                                (l) => l.mode === 'flashdrive' || l.mode === 'csv',
+                            )"
+                            :key="log.id"
+                        >
+                            <TableCell class="px-4 py-4 font-mono text-xs"
+                                >{{ log.batch_id.slice(0, 8) }}...</TableCell
+                            >
+                            <TableCell class="px-4 py-4"
+                                ><Badge variant="outline"
+                                    >{{ log.mode === 'csv' ? 'CSV Export' : 'Flash Drive' }}</Badge
+                                ></TableCell
+                            >
+                            <TableCell class="px-4 py-4"
+                                ><Badge :class="statusColor(log.status)">{{
+                                    log.status
+                                }}</Badge></TableCell
+                            >
+                            <TableCell
+                                class="px-4 py-4 text-sm text-muted-foreground"
+                                >{{
+                                    new Date(log.created_at).toLocaleString()
+                                }}</TableCell
+                            >
                         </TableRow>
-                        <TableRow v-if="recentLogs.filter((l) => l.mode === 'flashdrive').length === 0">
-                            <TableCell colspan="4" class="px-4 py-8 text-center text-sm text-muted-foreground">
+                        <TableRow
+                            v-if="
+                                recentLogs.filter(
+                                    (l) => l.mode === 'flashdrive' || l.mode === 'csv',
+                                ).length === 0
+                            "
+                        >
+                            <TableCell
+                                colspan="4"
+                                class="px-4 py-8 text-center text-sm text-muted-foreground"
+                            >
                                 No exports yet
                             </TableCell>
                         </TableRow>

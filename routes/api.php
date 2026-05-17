@@ -12,6 +12,9 @@ Route::get('/ballot/status/{id}', [ApiBallotController::class, 'status'])->name(
 Route::post('/candidates/import', [CandidateImportController::class, 'store'])->name('api.candidates.import');
 
 Route::post('/ballot/transmit', [TransmissionController::class, 'transmit'])->name('api.ballot.transmit');
+Route::post('/ballot/transmit/init', [TransmissionController::class, 'init'])->name('api.ballot.transmit.init');
+Route::post('/ballot/transmit/chunk', [TransmissionController::class, 'chunk'])->name('api.ballot.transmit.chunk');
+Route::post('/ballot/transmit/finalize', [TransmissionController::class, 'finalize'])->name('api.ballot.transmit.finalize');
 Route::post('/ballot/export', [TransmissionController::class, 'export'])->name('api.ballot.export');
 Route::get('/ballot/export/download', [TransmissionController::class, 'download'])->name('api.ballot.export.download');
 
