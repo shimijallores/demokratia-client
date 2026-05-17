@@ -3,8 +3,10 @@
 namespace App\Services;
 
 use App\Models\Ballot;
+use App\Models\Candidate;
 use App\Models\TransmissionLog;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 class TransmissionService
@@ -21,7 +23,23 @@ class TransmissionService
         $precinctId = $this->settingsService->getPrecinctId();
         $apiKey = $this->settingsService->getApiKey();
 
+        Log::info('Transmission started', [
+            'batch_id' => $batchId,
+            'server_url' => $serverUrl,
+            'precinct_id' => $precinctId,
+            'api_key_preview' => substr($apiKey, 0, 8).'...',
+            'aes_key_preview' => substr($aesKey, 0, 8).'...',
+            'ballot_count' => count($ballots),
+        ]);
+
         if (! $aesKey || ! $serverUrl || ! $precinctId || ! $apiKey) {
+            Log::error('Transmission failed: incomplete configuration', [
+                'has_aes_key' => ! empty($aesKey),
+                'has_server_url' => ! empty($serverUrl),
+                'has_precinct_id' => ! empty($precinctId),
+                'has_api_key' => ! empty($apiKey),
+            ]);
+
             $log = TransmissionLog::create([
                 'batch_id' => $batchId,
                 'mode' => $mode,
@@ -33,10 +51,23 @@ class TransmissionService
             return $log;
         }
 
+        try {
+            $this->syncCandidates($serverUrl, $apiKey, $precinctId);
+            Log::info('Candidate sync successful');
+        } catch (\Exception $e) {
+            Log::warning('Candidate sync failed (non-critical)', ['error' => $e->getMessage()]);
+        }
+
         $encrypted = $this->encryptionService->encrypt($ballots, $aesKey);
         $checksum = $this->encryptionService->computeChecksum(json_encode($ballots));
         $chunks = $this->encryptionService->chunkPayload($encrypted);
         $totalChunks = count($chunks);
+
+        Log::info('Payload encrypted', [
+            'checksum' => $checksum,
+            'total_chunks' => $totalChunks,
+            'encrypted_length' => strlen($encrypted),
+        ]);
 
         $log = TransmissionLog::create([
             'batch_id' => $batchId,
@@ -49,11 +80,14 @@ class TransmissionService
         ]);
 
         try {
+            Log::info('Calling upload/init', ['url' => "{$serverUrl}/api/v1/upload/init"]);
             $sessionId = $this->initUpload($serverUrl, $apiKey, $precinctId, $batchId, count($ballots), $totalChunks, $checksum);
+            Log::info('Upload init successful', ['session_id' => $sessionId]);
 
             $confirmedChunks = [];
             foreach ($chunks as $index => $chunk) {
-                $this->uploadChunk($serverUrl, $apiKey, $sessionId, $index, $totalChunks, $chunk);
+                Log::info('Uploading chunk', ['chunk_index' => $index, 'total_chunks' => $totalChunks]);
+                $this->uploadChunk($serverUrl, $apiKey, $precinctId, $sessionId, $index, $totalChunks, $chunk);
                 $confirmedChunks[] = $index;
 
                 $log->update([
@@ -61,7 +95,8 @@ class TransmissionService
                 ]);
             }
 
-            $this->finalizeUpload($serverUrl, $apiKey, $sessionId, $checksum);
+            Log::info('Calling upload/finalize');
+            $this->finalizeUpload($serverUrl, $apiKey, $precinctId, $sessionId, $checksum);
 
             $log->update([
                 'status' => 'complete',
@@ -78,8 +113,16 @@ class TransmissionService
                     'dispatch_mode' => $mode,
                 ]);
 
+            Log::info('Transmission complete', ['batch_id' => $batchId]);
+
             return $log;
         } catch (\Exception $e) {
+            Log::error('Transmission failed', [
+                'batch_id' => $batchId,
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
             $log->update([
                 'status' => 'failed',
                 'error_message' => $e->getMessage(),
@@ -144,6 +187,12 @@ class TransmissionService
             'checksum' => $checksum,
         ]);
 
+        Log::info('Upload init response', [
+            'status' => $response->status(),
+            'body' => $response->body(),
+            'headers_sent' => ['Authorization' => 'Bearer '.substr($apiKey, 0, 8).'...', 'X-Precinct-ID' => $precinctId],
+        ]);
+
         if ($response->failed()) {
             throw new \RuntimeException("Upload init failed: {$response->body()}");
         }
@@ -151,10 +200,11 @@ class TransmissionService
         return $response->json('session_id');
     }
 
-    protected function uploadChunk(string $serverUrl, string $apiKey, string $sessionId, int $index, int $totalChunks, string $data): void
+    protected function uploadChunk(string $serverUrl, string $apiKey, string $precinctId, string $sessionId, int $index, int $totalChunks, string $data): void
     {
         $response = Http::withHeaders([
             'Authorization' => "Bearer {$apiKey}",
+            'X-Precinct-ID' => $precinctId,
             'Accept' => 'application/json',
         ])->post("{$serverUrl}/api/v1/upload/chunk", [
             'session_id' => $sessionId,
@@ -168,10 +218,11 @@ class TransmissionService
         }
     }
 
-    protected function finalizeUpload(string $serverUrl, string $apiKey, string $sessionId, string $checksum): void
+    protected function finalizeUpload(string $serverUrl, string $apiKey, string $precinctId, string $sessionId, string $checksum): void
     {
         $response = Http::withHeaders([
             'Authorization' => "Bearer {$apiKey}",
+            'X-Precinct-ID' => $precinctId,
             'Accept' => 'application/json',
         ])->post("{$serverUrl}/api/v1/upload/finalize", [
             'session_id' => $sessionId,
@@ -180,6 +231,30 @@ class TransmissionService
 
         if ($response->failed()) {
             throw new \RuntimeException("Finalize failed: {$response->body()}");
+        }
+    }
+
+    protected function syncCandidates(string $serverUrl, string $apiKey, string $precinctId): void
+    {
+        $candidates = Candidate::all(['id', 'name', 'position', 'party', 'ballot_number', 'photo_url']);
+
+        Log::info('Syncing candidates', ['count' => $candidates->count()]);
+
+        $response = Http::withHeaders([
+            'Authorization' => "Bearer {$apiKey}",
+            'X-Precinct-ID' => $precinctId,
+            'Accept' => 'application/json',
+        ])->post("{$serverUrl}/api/v1/candidates/sync", [
+            'candidates' => $candidates,
+        ]);
+
+        Log::info('Candidate sync response', [
+            'status' => $response->status(),
+            'body' => $response->body(),
+        ]);
+
+        if ($response->failed()) {
+            throw new \RuntimeException("Candidate sync failed: {$response->body()}");
         }
     }
 }

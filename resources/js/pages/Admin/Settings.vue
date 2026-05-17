@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { CheckCircle, AlertCircle } from 'lucide-vue-next';
+import { CheckCircle, AlertCircle, Eye, EyeOff } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 
 const props = defineProps<{
@@ -26,6 +26,8 @@ const form = ref({
 });
 
 const isSaving = ref(false);
+const showApiKey = ref(false);
+const showAesKey = ref(false);
 
 const isConfigured = form.value.server_url && form.value.precinct_id && form.value.api_key && form.value.aes_key;
 
@@ -96,14 +98,26 @@ async function saveSettings() {
                 </div>
                 <div class="space-y-2">
                     <Label for="api-key">API Key</Label>
-                    <Input id="api-key" v-model="form.api_key" type="password" placeholder="your-api-key-here" />
+                    <div class="relative">
+                        <Input id="api-key" v-model="form.api_key" :type="showApiKey ? 'text' : 'password'" placeholder="your-api-key-here" class="pr-10" />
+                        <button type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" @click="showApiKey = !showApiKey">
+                            <Eye v-if="!showApiKey" class="h-4 w-4" />
+                            <EyeOff v-else class="h-4 w-4" />
+                        </button>
+                    </div>
                     <p class="text-xs text-muted-foreground">
                         Auth key sent in the X-Api-Key header to verify this precinct with the server.
                     </p>
                 </div>
                 <div class="space-y-2">
                     <Label for="aes-key">AES Encryption Key</Label>
-                    <Input id="aes-key" v-model="form.aes_key" type="password" placeholder="your-aes-key-here" />
+                    <div class="relative">
+                        <Input id="aes-key" v-model="form.aes_key" :type="showAesKey ? 'text' : 'password'" placeholder="your-aes-key-here" class="pr-10" />
+                        <button type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" @click="showAesKey = !showAesKey">
+                            <Eye v-if="!showAesKey" class="h-4 w-4" />
+                            <EyeOff v-else class="h-4 w-4" />
+                        </button>
+                    </div>
                     <p class="text-xs text-muted-foreground">
                         Key used to encrypt ballot data before transmission. The server uses the same key to decrypt.
                     </p>

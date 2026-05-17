@@ -22,7 +22,7 @@ class EncryptionService
             throw new \RuntimeException('Failed to encrypt payload');
         }
 
-        return base64_encode($iv.$ciphertext);
+        return base64_encode($iv.$ciphertext.$tag);
     }
 
     public function computeChecksum(string $payload): string
