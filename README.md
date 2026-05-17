@@ -20,21 +20,21 @@ Demokratia Client is the local precinct counting portal designed to run offline 
 sequenceDiagram
     participant Client as Demokratia Client
     participant Server as Demokratia Central Server
-    
+
     Note over Client: Voter casts Ballot
     Client->>Client: Store plaintext Ballot locally
-    
+
     Note over Client: Admin clicks "Transmit"
     Client->>Client: Encrypt batch with AES-256-GCM (appends IV + Tag)
-    
+
     Client->>Server: POST /api/v1/upload/init (Batch metadata)
     Server-->>Client: Return Session ID
-    
+
     loop For each chunk
         Client->>Server: POST /api/v1/upload/chunk (Session ID, index, payload)
         Server-->>Client: Acknowledge chunk
     end
-    
+
     Client->>Server: POST /api/v1/upload/finalize (Verify checksum)
     Server-->>Client: Complete transmission status
     Note over Client: Mark local ballots as transmitted
@@ -53,41 +53,46 @@ sequenceDiagram
 ### Installation & Run Steps
 
 1. **Install Dependencies:**
-   ```bash
-   composer install
-   npm install
-   ```
+
+    ```bash
+    composer install
+    npm install
+    ```
 
 2. **Configure Environment:**
-   Copy `.env.example` to `.env` and configure your local SQLite database:
-   ```bash
-   cp .env.example .env
-   touch database/database.sqlite
-   ```
+   Copy `.env.example` to `.env` and configure your local SQLite database, make sure to add the API keys and server config in the '.env':
+
+    ```bash
+    cp .env.example .env
+    touch database/database.sqlite
+    ```
 
 3. **Run Migrations & Seeders:**
-   ```bash
-   php artisan migrate --seed
-   ```
+
+    ```bash
+    php artisan migrate --seed
+    ```
 
 4. **Compile Assets:**
-   ```bash
-   npm run build
-   # Or for development:
-   npm run dev
-   ```
+
+    ```bash
+    npm run build
+    # Or for development:
+    npm run dev
+    ```
 
 5. **Start Local Server:**
-   ```bash
-   php artisan serve --port=8001
-   ```
-   Open `http://localhost:8001` in your browser.
+    ```bash
+    php artisan serve --port=8001
+    ```
+    Open `http://localhost:8001` in your browser.
 
 ---
 
 ## Testing
 
 Run the feature and unit test suites:
+
 ```bash
 php artisan test
 ```
